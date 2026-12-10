@@ -1,0 +1,137 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>CometLauncher</RootNamespace>
+    <AssemblyName>CometWorld</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platform>x64</Platform>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Product>Comet World Launcher</Product>
+    <AssemblyTitle>Comet World</AssemblyTitle>
+    <Description>Comet World - Minecraft Launcher</Description>
+    <Company>Comet Software Studio</Company>
+    <Copyright>Copyright © 2026 Comet Software Studio. All rights reserved.</Copyright>
+    <!-- 版本号默认用编译日期（2026.11.09 这种），不用每次发版手动改 -->
+    <Version>$([System.DateTime]::Now.ToString("yyyy.MM.dd"))</Version>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- 软件图标：exe / 任务栏 / Alt+Tab 的图标都取这个（只放 Content 是不会进 exe 的） -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.5.240311000" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.22621.756" />
+  </ItemGroup>
+
+  <!-- 让 GC 更积极地归还堆内存（0~9，越大越省内存、越费 CPU）：启动器是常驻的界面程序，
+       取中档 5，把用完了就不用的堆段尽早还给系统，任务管理器里的占用更稳 -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+
+  <!-- Jigsaw 契约程序集：插件只依赖它，宿主内部怎么改都不影响插件 -->
+  <ItemGroup>
+    <ProjectReference Include="JigsawApi\CometWorld.JigsawAPI.csproj" />
+    <!-- .jigpack 共享格式库：启动器与 JigsawWorkbench 共用同一份实现，安装插件包时用它读头 / 解密 / 解包 -->
+    <ProjectReference Include="JigsawPack\CometWorld.JigsawPack.csproj" />
+  </ItemGroup>
+
+  <!-- 契约源码属于子项目，主项目不要再编译一遍（否则类型重复） -->
+  <ItemGroup>
+    <Compile Remove="JigsawApi\**\*.cs" />
+    <Page Remove="JigsawApi\**\*.xaml" />
+    <None Remove="JigsawApi\**" />
+  </ItemGroup>
+
+  <!-- 插件示例也是独立项目（plugins\*\*.csproj），主项目别把它们当源码编译 -->
+  <ItemGroup>
+    <Compile Remove="plugins\**\*.cs" />
+    <Page Remove="plugins\**\*.xaml" />
+    <None Remove="plugins\**" />
+    <Content Remove="plugins\**" />
+  </ItemGroup>
+
+  <!-- .jigpack 共享格式库同样是独立项目（JigsawPack\*.csproj），
+       它的 obj\ 里也有生成的 AssemblyInfo.cs，主项目一并排除，否则 CS0579 特性重复 -->
+  <ItemGroup>
+    <Compile Remove="JigsawPack\**\*.cs" />
+    <Page Remove="JigsawPack\**\*.xaml" />
+    <None Remove="JigsawPack\**" />
+    <Content Remove="JigsawPack\**" />
+  </ItemGroup>
+
+  <!-- 图片 / 音效 / 视频 / 皮肤全部打进 Assets.pak（Tools\pack-assets.ps1 生成），
+       软件目录里不再散落原始资源文件；只有字体留在磁盘，因为 XAML 的 FontFamily 只能用 ms-appx 路径 -->
+  <ItemGroup>
+    <!-- WinUI 默认会把整个 Assets\ 当 ms-appx 资源复制过去，这里先全部排除 -->
+    <Content Remove="Assets\**" />
+    <None Remove="Assets\**" />
+    <PRIResource Remove="Assets\**" />
+
+    <Content Include="Assets\Fonts\*.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <!-- 版本 / 加载器的方块图标（取自 PCL2 开源仓库的 Images/Blocks）：
+         体积很小，直接当普通文件复制，不进 Assets.pak -->
+    <Content Include="Assets\blocks\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+
+    <!-- 资源包自己也在 Assets 里，跟着复制到输出目录的 Assets 下；
+         单文件发布时 Content 默认不进 publish 目录，所以单独给 CopyToPublishDirectory。
+         这里不能加 Condition="Exists(...)"：Exists 在求值阶段判断，而 Assets.pak 是
+         EnsureAssetPack 在编译过程中才生成的，第一次编译会因此漏复制（exe 没背景视频/音乐） -->
+    <Content Include="Assets\Assets.pak">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+
+    <!-- 超分组件：放好成品后随安装包一起发布，用户开箱即用（不放就退回按需下载 / 手动放置） -->
+    <Content Include="upscaling\**" Condition="Exists('upscaling')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+
+    <!-- 联机登录组件（authlib-injector.jar）：随安装包自带，首次用外置账户时不再联网下载 -->
+    <Content Include="authlib-injector\**" Condition="Exists('authlib-injector')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- Assets.pak 不在时先跑一次打包脚本（存在就跳过，省得每次编译都重新压 148MB）；
+       改了资源后要手动执行 Tools\pack-assets.ps1 重新生成 -->
+  <Target Name="EnsureAssetPack" BeforeTargets="BeforeBuild"
+          Condition="!Exists('$(MSBuildProjectDirectory)\Assets\Assets.pak')">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\Tools\pack-assets.ps1&quot; &quot;$(MSBuildProjectDirectory)&quot;" />
+  </Target>
+
+  <PropertyGroup Condition="'$(Configuration)'=='Release'">
+    <SelfContained>true</SelfContained>
+    <!-- 不再打单文件：单文件里的运行时是压缩的，每次启动都要先解压 / 校验到
+         %TEMP%\.net\<app>\<hash>\，安装版因此比 VS 里直接跑的散装输出慢一截。
+         散装发布后安装版和调试版的加载方式一致，顺带让 MSI 更好压。 -->
+    <PublishSingleFile>false</PublishSingleFile>
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <!-- 发布时预编译成本地码：冷启动少一大截 JIT 时间，代价是 exe 变大一些 -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- 别删：WindowsAppSDK 1.5 靠它生成 resources.pri，关掉 /t:Publish 直接报错 -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+</Project>

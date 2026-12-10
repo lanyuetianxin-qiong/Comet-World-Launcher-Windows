@@ -1,0 +1,71 @@
+Comet World Launcher
+Copyright 2026 Comet Software Studio
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It uses or references the following third-party projects and assets. Each keeps
+its own license and copyright; only the original license terms apply to them.
+The binaries of the projects marked "not bundled" are NOT part of this repository.
+
+--------------------------------------------------------------------------------
+Data / services
+--------------------------------------------------------------------------------
+BMCLAPI                     https://bmclapi2.bangbang93.com/
+  Minecraft 资源与加载器 maven 的国内镜像，仅通过 HTTP 接口调用。
+
+Modrinth                    https://modrinth.com
+  Modrinth API v2，用于模组 / 整合包 / 资源包 / 光影的搜索与下载。
+
+CurseForge                  https://www.curseforge.com
+  CurseForge API 与 cfwidget 免 Key 通道；API Key 需使用者自行申请。
+
+Minecraft                   https://www.minecraft.net
+  本软件不包含任何 Minecraft 游戏文件，运行时由使用者账户从官方渠道下载。
+
+--------------------------------------------------------------------------------
+Components
+--------------------------------------------------------------------------------
+Terracotta（陶瓦联机）      https://github.com/burningtnt/Terracotta
+  AGPL-3.0-or-later。仅调用其开服/联机能力。
+
+SAO-UI                      https://github.com/Cad-noob/SAO-UI
+  SAO 下滑菜单的界面布局与音效素材参考自该开源项目（Vue2 组件库 sao-ui-beta）。
+  Assets.pak 内 sfx/ 下的音效与部分视觉参数来自该项目，公开分发前请确认其授权。
+
+OptiScaler                  https://github.com/optiscaler/OptiScaler
+  画质增强的超分注入层（DLSS / FSR / XeSS 后端）。未随仓库分发。
+
+ReShade                     https://reshade.me
+  OpenGL / Vulkan 画面捕获与后置注入框架（crosire/reshade）。
+  未随仓库分发；官方只提供安装器与源码。
+
+DLSS5-Feeder                https://github.com/jlrouzies-fr/DLSS5-Feeder
+  为超分提供估算的深度与运动矢量。未随仓库分发。
+
+NVIDIA NGX / nvngx.dll
+  NVIDIA 闭源运行时，不随本仓库或安装包分发。
+
+authlib-injector            https://github.com/yushijinhun/authlib-injector
+  外置登录（皮肤站）用。未随仓库分发，首次使用联网获取。
+
+--------------------------------------------------------------------------------
+Assets
+--------------------------------------------------------------------------------
+说明：画面与声音的素材全部打包在 Assets.pak（zip）里，仓库源码目录中只有
+Fonts、blocks、app.ico 三个散文件。下列路径凡标注「包内」的，都在 Assets.pak 中。
+
+Assets/Fonts/ZhuZiAYuanJWD.ttf
+  「方正 FW 筑紫 A 圆 简 D」，用于 SAO 风格弹窗标题。字体版权归方正字库所有，
+  仅作界面展示用途；再分发前请确认授权。
+
+Assets/Fonts/SAOUI.ttf
+  SAO UI 字体，随 SAO-UI 项目提供。
+
+Assets/blocks/*.png
+  部分方块贴图取自 PCL2 开源仓库的 Images/Blocks，版权归 Minecraft / Mojang。
+
+Assets.pak 内：logo-icon.png、logo-oauth.png、studio-logo.png、qiong.png、app.ico
+  本项目品牌与开发者素材，随 Apache-2.0 一并提供（商标权除外）。
+
+Assets.pak 内：videos/*、music/*、sfx/*、skins/steve.png
+  界面用的动态背景、启动过场、背景音乐、音效与默认皮肤，版权归本项目或原素材作者。
+
