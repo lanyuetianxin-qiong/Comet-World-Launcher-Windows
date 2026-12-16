@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="CometLauncher.Controls.DownloadSidebar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <UserControl.Resources>
+        <!-- 分类名：未选中时用主题次要文字色 -->
+        <Style x:Key="SidebarLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{ThemeResource TextSecondaryBrush}"/>
+        </Style>
+
+    </UserControl.Resources>
+
+    <!-- 圆形分类按钮在代码里生成：要和主菜单一样从上方落下，XAML 里堆不出来 -->
+    <Grid x:Name="Root">
+        <!-- 宽度只给胶囊本身（128 + 2）：多留的空白会变成导航和内容之间的缝 -->
+        <Canvas x:Name="OrbCanvas" Width="130" Height="414"
+                HorizontalAlignment="Left" VerticalAlignment="Top"/>
+    </Grid>
+</UserControl>

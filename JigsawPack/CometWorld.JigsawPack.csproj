@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CometWorld.JigsawPack</AssemblyName>
+    <RootNamespace>CometWorld.JigsawPack</RootNamespace>
+    <!-- 格式库版本固定：启动器与 JigsawWorkbench 共用同一份实现，改格式只在这里改 -->
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+  </PropertyGroup>
+
+</Project>

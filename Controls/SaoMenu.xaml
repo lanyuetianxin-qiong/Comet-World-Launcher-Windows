@@ -1,0 +1,79 @@
+<UserControl
+    x:Class="CometLauncher.Controls.SaoMenu"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:CometLauncher.Controls">
+
+    <UserControl.Resources>
+        <!-- 子菜单左侧的竖线：两端透明、中段灰 -->
+        <LinearGradientBrush x:Key="SaoLineBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+            <GradientStop Color="#007C7C7C" Offset="0"/>
+            <GradientStop Color="#FF7C7C7C" Offset="0.15"/>
+            <GradientStop Color="#FF7C7C7C" Offset="0.85"/>
+            <GradientStop Color="#007C7C7C" Offset="1"/>
+        </LinearGradientBrush>
+    </UserControl.Resources>
+
+    <Grid x:Name="Root" Visibility="Collapsed" Background="Transparent">
+
+        <!-- 遮罩：黑 70%（源码 rgba(0,0,0,.7)），点击关闭 -->
+        <Border x:Name="Scrim" Background="#B3000000" Opacity="0"
+                PointerPressed="Scrim_PointerPressed"/>
+
+        <Canvas x:Name="MenuCanvas">
+
+            <!-- 菜单整体：位置跟随鼠标，带呼吸漂浮 + 曲面倾斜 -->
+            <Grid x:Name="Position" Canvas.Left="340" Canvas.Top="80"
+                  PointerEntered="Zone_PointerEntered" PointerExited="Zone_PointerExited">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <!-- 窗口太小时整体缩小 -->
+                        <ScaleTransform x:Name="MenuScale"/>
+                        <TranslateTransform x:Name="Breath"/>
+                        <TranslateTransform x:Name="ExitShift"/>
+                    </TransformGroup>
+                </Grid.RenderTransform>
+                <Grid.RenderTransformOrigin>0,0</Grid.RenderTransformOrigin>
+
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="26"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 左侧信息面板：SAO-UI 的 LeftInfo（240x420 三明治，白板 252 + 灰板 168） -->
+                <local:SaoLeftInfo x:Name="LeftInfo" Grid.Column="0" VerticalAlignment="Top"/>
+
+                <!-- 圆列 + 二级菜单：子菜单相对第一个圆的中心（left 86 / top 27）定位 -->
+                <Grid Grid.Column="2" HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <!-- 高度只是初始值，BuildOrbs 会按圆的个数重算 -->
+                    <Canvas x:Name="OrbCanvas" Width="54" Height="474" HorizontalAlignment="Left"/>
+
+                    <!-- 二级菜单（对应 SAO-UI 的 child-bar）：竖线 + 箭头 + 白色长条 -->
+                    <!-- 高度由内容决定 -->
+                    <Grid x:Name="ChildHost" Margin="86,27,0,0"
+                          HorizontalAlignment="Left" VerticalAlignment="Top">
+
+                        <Border x:Name="LineBar" Width="2" Height="0" Opacity="0" Margin="-6,0,0,0"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"
+                                Background="{StaticResource SaoLineBrush}"/>
+
+                        <Grid x:Name="Arrow" Width="19" Height="17" Opacity="0" Margin="-24,0,0,0"
+                              HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path Data="M0,8.5 L19,0 L19,17 Z" Fill="#D4D4D4"/>
+                            <Ellipse Width="5" Height="5" Fill="White"
+                                     HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                        </Grid>
+
+                        <StackPanel x:Name="SubList" Opacity="0" IsHitTestVisible="False"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top">
+                            <StackPanel.RenderTransform>
+                                <TranslateTransform x:Name="SubShift" Y="-100"/>
+                            </StackPanel.RenderTransform>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Canvas>
+    </Grid>
+</UserControl>

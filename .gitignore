@@ -1,0 +1,28 @@
+# 编译产物
+bin/
+obj/
+[Bb]in/
+[Oo]bj/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+
+# 资源包 Assets/Assets.pak 要提交（素材以它为准），不要忽略
+
+# 运行时数据
+comet.config.json
+log/
+JigsawAPI/
+plugins/**/bin/
+plugins/**/obj/
+
+# 安装包产物
+*.msi
+*.wixpdb
+
+# 第三方二进制（体积大 / 授权不在本项目，运行时按需下载或自行放置）
+upscaling/
+authlib-injector/

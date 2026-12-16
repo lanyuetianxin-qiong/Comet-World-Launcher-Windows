@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Comet World Launcher 安装包（MSI，带安装向导）。
+  用法见 Tools\build-installer.ps1，或手动（PublishDir 指向 obj 下的载荷目录，
+  打包前先把它整个删掉重建，免得旧文件混进安装包）：
+    wix build Installer\Package.wxs -arch x64 -ext WixToolset.UI.wixext -culture zh-CN ^
+        -d ProductVersion=1.0.9814 ^
+        -d PublishDir="<项目>\obj\installer-payload" ^
+        -d ProjectDir="." ^
+        -o CometWorld-Setup.msi
+
+  WiX 5 里内置对话框集只能通过 ui:WixUI 引入（UIRef 引用不到，会报 WIX0094），
+  WIXUI_INSTALLDIR 由 InstallDirectory 自动生成，不要再手写 Property，否则 WIX0091。
+
+  安装流程：欢迎/许可 → 选择安装目录 → 选择快捷方式 → 确认 → 安装 → 完成
+  装出来的结构 = 载荷目录原样铺开（散装发布，不打单文件）：
+    %ProgramFiles%\Comet World\CometWorld.exe          ← apphost，只有几百 KB
+    %ProgramFiles%\Comet World\CometWorld.dll
+    %ProgramFiles%\Comet World\Assets\Assets.pak
+    %ProgramFiles%\Comet World\Assets\Fonts\*.ttf
+    以及 coreclr / WindowsAppSDK 等运行时文件（共 400+ 个）
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="Comet World Launcher"
+           Manufacturer="Comet Software Studio"
+           Version="$(var.ProductVersion)"
+           Language="2052"
+           UpgradeCode="6F1C2E9A-73B4-4C58-9D21-5E8A0B7C3F64"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="已经安装了更新版本的 Comet World Launcher。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- 内置向导页：欢迎/许可 → 安装目录 →（末尾 CometWixUI 插入的快捷方式页）→ 确认 → 安装 → 完成 -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UIRef Id="CometWixUI" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.ProjectDir)\Installer\license.rtf" />
+
+    <Property Id="CREATEDESKTOPSHORTCUT" Value="1" Secure="yes" />
+    <Property Id="CREATESTARTMENUSHORTCUT" Value="1" Secure="yes" />
+
+    <!-- 升级安装时强制重装所有文件（a），否则同版本文件会被跳过 -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <!-- 安装 / 卸载前自动关闭运行中的启动器，避免「文件被占用，需要重启系统」 -->
+    <util:CloseApplication Id="CloseCometWorld"
+                           Target="CometWorld.exe"
+                           TerminateProcess="0"
+                           RebootPrompt="no"
+                           CloseMessage="no" />
+
+    <!-- 安装位置：Program Files\Comet World（向导里可改） -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Comet World">
+        <!-- 运行日志目录：卸载时整目录清掉（RemoveFolder 只能删空目录，这里用 RemoveFolderEx） -->
+        <Directory Id="LogFolder" Name="log" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Comet World">
+        <Component Id="StartMenuShortcutComponent" Guid="5B7EC0BB-9FD6-4284-CE3A-60D1B5F9C78C">
+          <!-- 名字不带空格：桌面/开始菜单的图标标题会按空格折行，"Comet World" 会显示成两行 -->
+          <Shortcut Id="StartMenuShortcut"
+                    Name="CometWorld"
+                    Description="Comet World Launcher"
+                    Target="[INSTALLFOLDER]CometWorld.exe"
+                    WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Comet Software Studio\Comet World"
+                         Name="StartMenuShortcut"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcutComponent" Guid="4A6DBFAA-8EC5-4173-BD29-5FC0A4E8B67B">
+        <Shortcut Id="DesktopShortcut"
+                  Name="CometWorld"
+                  Description="Comet World Launcher"
+                  Target="[INSTALLFOLDER]CometWorld.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM"
+                       Key="Software\Comet Software Studio\Comet World"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <!-- 用户插件目录（%APPDATA%\CometWorld\JigsawAPI）：卸载时一并清掉，
+         否则重装后旧插件还在里面，看起来像「卸载没卸干净」 -->
+    <StandardDirectory Id="AppDataFolder">
+      <Directory Id="CometWorldAppDataFolder" Name="CometWorld">
+        <Directory Id="UserPluginFolder" Name="JigsawAPI">
+          <Component Id="UserPluginFolderComponent" Guid="2E8A5C64-9B31-4F7D-8A26-5D0F3B7E1C94">
+            <util:RemoveFolderEx On="both" Property="UserPluginFolder" />
+            <RegistryValue Root="HKLM"
+                           Key="Software\Comet Software Studio\Comet World"
+                           Name="UserPluginFolder"
+                           Type="integer"
+                           Value="1"
+                           KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="MainApp" Title="Comet World Launcher" Level="1" AllowAbsent="no">
+      <!-- 散装发布：整个载荷目录（含 Assets\Assets.pak 与 Fonts）一次性收进来，
+           所以打包前必须先把载荷目录清空重建，见 Tools\build-installer.ps1 -->
+      <Files Include="$(var.PublishDir)\**" Directory="INSTALLFOLDER" />
+
+      <!-- 这两个 WinAppSDK 运行时 dll 必须单独装：
+           它们被系统当成共享组件，升级安装时「文件版本相同」会被直接跳过，
+           结果安装目录缺 Microsoft.ui.xaml.dll，启动就 DllNotFoundException。
+           这里用显式 File + 超高版本号强制覆盖。 -->
+      <ComponentRef Id="WinUIExplicitRuntime" />
+    </Feature>
+
+    <!-- 卸载时清理用户插件目录 -->
+    <Feature Id="UserPluginCleanup" Title="用户插件清理" Level="1">
+      <ComponentRef Id="UserPluginFolderComponent" />
+    </Feature>
+
+    <!-- 卸载时清运行期数据：用户配置（安装目录下的 comet.config.json）与 log 目录 -->
+    <Feature Id="RuntimeDataCleanup" Title="运行期数据清理" Level="1">
+      <ComponentRef Id="RuntimeDataCleanupComponent" />
+    </Feature>
+
+    <!-- 快捷方式由 ShortcutsDlg 的两个勾选决定：不勾就在点「下一步」时把对应 Feature 移除 -->
+    <Feature Id="DesktopShortcutFeature" Title="桌面快捷方式" Level="1">
+      <ComponentRef Id="DesktopShortcutComponent" />
+    </Feature>
+
+    <Feature Id="StartMenuShortcutFeature" Title="开始菜单快捷方式" Level="1">
+      <ComponentRef Id="StartMenuShortcutComponent" />
+    </Feature>
+
+  </Package>
+
+  <!-- 强制安装的 WinAppSDK 运行时文件：版本号写死成最大值，保证升级时也一定覆盖 -->
+  <Fragment>
+    <Component Id="WinUIExplicitRuntime" Guid="9C3E7B41-6A52-4D8F-B1E4-73C9A0D6F285"
+               Directory="INSTALLFOLDER">
+      <!-- System="no"：不让 Installer 按「系统共享文件 + 版本比较」处理，避免升级时跳过 -->
+      <File Id="WinUIXamlDll"
+            Source="$(var.ExplicitDir)\Microsoft.ui.xaml.dll"
+            Name="Microsoft.ui.xaml.dll"
+            System="no" />
+      <File Id="WinUIXamlPhoneDll"
+            Source="$(var.ExplicitDir)\Microsoft.UI.Xaml.Phone.dll"
+            Name="Microsoft.UI.Xaml.Phone.dll"
+            System="no" />
+    </Component>
+
+    <!-- 卸载时清安装目录里的运行期数据（配置与日志） -->
+    <Component Id="RuntimeDataCleanupComponent" Directory="INSTALLFOLDER"
+               Guid="7D41F8B2-3C6A-4E59-9B07-A5E2C8D3F610">
+      <RemoveFile Id="RemoveUserConfig" Name="comet.config.json" On="both" />
+      <util:RemoveFolderEx On="both" Property="LogFolder" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\Comet Software Studio\Comet World"
+                     Name="RuntimeDataCleanup"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+  </Fragment>
+
+  <!-- 安装向导：WixUI_InstallDir 提供欢迎/许可 + 选目录，中间插一页选快捷方式 -->
+  <Fragment>
+    <UI Id="CometWixUI">
+
+      <!-- 选完目录 → 快捷方式页；快捷方式页的下一步 → 确认安装 -->
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="ShortcutsDlg" Order="99" />
+      <Publish Dialog="ShortcutsDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" Order="1" />
+      <Publish Dialog="ShortcutsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" />
+
+      <Dialog Id="ShortcutsDlg" Width="370" Height="270" Title="[ProductName] 安装向导">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="340" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}选择快捷方式" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="320" Height="15"
+                 Transparent="yes" NoPrefix="yes" Text="选择安装时要创建的快捷方式。" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+
+        <Control Id="DesktopCheckBox" Type="CheckBox" X="25" Y="90" Width="300" Height="18"
+                 Property="CREATEDESKTOPSHORTCUT" CheckBoxValue="1"
+                 Text="在桌面上创建快捷方式" />
+        <Control Id="StartMenuCheckBox" Type="CheckBox" X="25" Y="116" Width="300" Height="18"
+                 Property="CREATESTARTMENUSHORTCUT" CheckBoxValue="1"
+                 Text="在开始菜单里创建快捷方式" />
+
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <!-- 取消勾选的功能在进下一步前移除，Order 要比上面的 NewDialog 小 -->
+          <Publish Event="Remove" Value="DesktopShortcutFeature" Order="1"
+                   Condition="CREATEDESKTOPSHORTCUT &lt;&gt; &quot;1&quot;" />
+          <Publish Event="Remove" Value="StartMenuShortcutFeature" Order="1"
+                   Condition="CREATESTARTMENUSHORTCUT &lt;&gt; &quot;1&quot;" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+    </UI>
+  </Fragment>
+
+</Wix>
