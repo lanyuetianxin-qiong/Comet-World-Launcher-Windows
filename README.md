@@ -4,8 +4,9 @@
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)
-![菜单截图](screenshots/menu.png)
 ![预览图](screenshots/preview.png)
+![菜单截图](screenshots/menu.png)
+
 
 
 ## 关于这个项目
