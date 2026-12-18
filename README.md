@@ -1,6 +1,6 @@
 # Comet World Launcher-Windows (彗星世界启动器)
 
-> 面向 Windows 的新一代Minecraft Java 版第三方启动器。动态视频背景、液态玻璃界面（透明卡片 + 渐变反光边）、自绘标题栏与 SAO 风格下滑菜单。
+> 面向 Windows 的新一代Minecraft Java 版第三方启动器。动态视频背景、（透明卡片 + 渐变反光边）、自绘标题栏与 SAO 风格下滑菜单。
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-lightgrey.svg)
@@ -53,7 +53,7 @@ Comet World Launcher 是一个把版本管理、模组下载、账号登录、�
 
 ## 使用说明
 
-下载 `CometWorld.exe` 或 MSI 安装包后直接运行，系统要求 Windows 10 1809+ / Windows 11，x64。
+下载 MSI 安装包安装后直接运行，系统要求 Windows 10 1809+ / Windows 11，x64。
 
 
 
