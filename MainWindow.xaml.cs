@@ -41,6 +41,13 @@ public sealed partial class MainWindow : Window
     private readonly ImageBackground _bgImage;
     private readonly BackgroundMusic _bgMusic = new();
 
+    /// <summary>
+    /// 当前放的是「默认背景（内置 background.mp4）+ 默认配乐（background.mp3）」：
+    /// 背景列表循环时按配乐完整播完一轮来切，而不是按 28 秒短片的播完来切。
+    /// 仅对默认背景和默认音频生效，自定义背景 / 自定义音乐保持原逻辑。
+    /// </summary>
+    private bool _defaultBackgroundPairedWithDefaultMusic;
+
     /// <summary>当前背景是不是用户自己换的图（视频或图片，不是内置 background.mp4）</summary>
     private bool UsingCustomBackground =>
         !string.IsNullOrWhiteSpace(_settings.BackgroundVideo) && File.Exists(_settings.BackgroundVideo);
@@ -75,6 +82,7 @@ public sealed partial class MainWindow : Window
 
     private List<JavaInfo> _javaList = new();
     private JavaInfo? _java;
+    private bool _fillingJavaCombo;   // 正在回填 Java 下拉框，此时 SelectionChanged 不回写配置
 
     /// <summary>当前生效的账户（离线或微软），启动游戏时用它填充认证参数</summary>
     private AccountInfo _account = new();
@@ -120,6 +128,8 @@ public sealed partial class MainWindow : Window
     private SplashWindow? _splashWindow;
     private bool _splashPlaying;
     private Task? _splashTask;
+    private int _launchIntroToken;              // 每次启动演出一个代号，出错收掉后还没走到开过场的那一拍直接作废
+    private TaskCompletionSource? _launchSoundDone;   // 启动音效「剩 2ms」的完成源，出错时要提前放行
 
     // 游戏窗口监视器：加载窗与游戏窗口抢前台
     private GameWindowWatcher? _gameWindowWatcher;
@@ -127,6 +137,16 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _hardwareTimer;
     private readonly DispatcherTimer _greetingTimer;
     private readonly DispatcherTimer _logoTimer;
+
+    // Logo 悬停旋转：角速度从 0 平滑加到正常速度，移开后再平滑减到 0；累计角度保留不归零
+    private const double LogoMaxSpeed = 10.0;      // 正常转速（度 / 16ms 帧）
+    private const double LogoAccel = 0.2;          // 每帧加速量（约 0.4 秒到正常速度）
+    private const double LogoDecel = 0.14;         // 每帧减速量（约 0.6 秒停稳）
+    private bool _logoHovered;
+    private bool _logoHoldUpright;                 // 右键回正后保持竖直，等鼠标离开 Logo 再恢复悬停旋转
+    private double _logoAngle;                     // 累计旋转角度（只在画面显示时取模，记录值不重置）
+    private double _logoVelocity;                  // 当前角速度（度 / 16ms 帧）
+    private long _logoLastTick;
 
     private string _currentPage = "home";
     private BackdropColorPicker? _backdropPicker;
@@ -167,7 +187,7 @@ public sealed partial class MainWindow : Window
         _bgImage = new ImageBackground(BackgroundHost);
         // 列表循环：非循环模式下播完回到 UI 线程切列表下一项（事件来自播放器后台线程）
         _background.MediaEnded += () => DispatcherQueue.TryEnqueue(OnBackgroundVideoEnded);
-        _bgMusic.TrackEnded += () => DispatcherQueue.TryEnqueue(OnBackgroundMusicTrackEnded);
+        _bgMusic.TrackCompleted += () => DispatcherQueue.TryEnqueue(OnBackgroundMusicTrackCompleted);
         _curseforge = new CurseForgeService(_settings);
         _loaderInstaller = new ModLoaderInstaller(_settings);
         _packInstaller = new ModpackInstaller(_settings, _versionManager, _loaderInstaller, _curseforge);
@@ -187,15 +207,9 @@ public sealed partial class MainWindow : Window
         _hardwareTimer.Tick += (_, _) => UpdateUsages();
         _hardwareTimer.Start();
 
-        // Logo 悬停旋转：定时器逐帧累加角度
+        // Logo 悬停旋转：定时器逐帧按当前角速度推进，速度由 TickLogoRotation 平滑加 / 减速
         _logoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _logoTimer.Tick += (_, _) =>
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(LogoHost);
-            visual.CenterPoint = new Vector3(31f, 31f, 0f);
-            var angle = (visual.RotationAngleInDegrees + 3.4f) % 360f;
-            visual.RotationAngleInDegrees = angle;
-        };
+        _logoTimer.Tick += (_, _) => TickLogoRotation();
 
         // 浮层面板挂到内容区顶层
         if (HomePanel.Parent is Grid contentHost)
@@ -676,8 +690,7 @@ public sealed partial class MainWindow : Window
         var path = custom ? _settings.BackgroundVideo : builtinVideo;
         var volume = _settings.BackgroundVolume / 100.0;
 
-        // 列表循环开启时关闭单个循环，播完由 MediaEnded / TrackEnded 接管切下一个
-        _background.SetLooping(!_settings.BackgroundVideoLoopList);
+        // 音乐列表循环开启时播完一轮不自动重播，由 TrackCompleted 接管切下一首
         _bgMusic.SetLooping(!_settings.BackgroundMusicLoopList);
 
         // 音乐源：用户自己选的优先，没选就用内置 background.mp3
@@ -688,6 +701,7 @@ public sealed partial class MainWindow : Window
         // 图片背景本身没声音；配了自定义音乐就放音乐，否则彻底安静、静音开关收起来
         if (custom && IsImageBackground(path))
         {
+            _defaultBackgroundPairedWithDefaultMusic = false;
             _background.Detach();
 
             if (!musicIsCustom)
@@ -720,6 +734,13 @@ public sealed partial class MainWindow : Window
         _background.SetMuted(videoMuted || _settings.BackgroundMuted);
 
         var playing = _background.SetVideo(path);
+
+        // 默认背景是 28 秒循环短片，默认配乐 background.mp3 却有三十分钟：
+        // 列表循环时若按短片播完就切，配乐还没放完背景就被换走，观感像默认背景没播完。
+        // 仅「默认背景 + 默认配乐」时让短片自己循环，等配乐完整播完一轮再由 OnBackgroundMusicTrackCompleted 切到下一个背景；
+        // 自定义背景 / 自定义音乐保持原来的按视频播完切换。
+        _defaultBackgroundPairedWithDefaultMusic = !custom && !musicIsCustom && playing && File.Exists(music);
+        _background.SetLooping(!_settings.BackgroundVideoLoopList || _defaultBackgroundPairedWithDefaultMusic);
 
         if (!playing)
             Log("未找到内置动态背景 Assets/videos/background.mp4，使用渐变背景。");
@@ -880,7 +901,7 @@ public sealed partial class MainWindow : Window
             Width = 30,
             Height = 30,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(15),
             VerticalAlignment = VerticalAlignment.Center
         };
 
@@ -1063,7 +1084,7 @@ public sealed partial class MainWindow : Window
             Width = 30,
             Height = 30,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(15),
             VerticalAlignment = VerticalAlignment.Center
         };
 
@@ -1259,10 +1280,10 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>音乐列表循环候选：内置配乐只在用内置背景时才播得到，自定义背景时跳过</summary>
-    private List<string> BuildMusicCycleList()
+    private List<string> BuildMusicCycleList(bool usingCustomBackground)
     {
         var list = new List<string>();
-        if (!UsingCustomBackground) list.Add("");
+        if (!usingCustomBackground) list.Add("");
         list.AddRange(FindMusicFiles());
         return list;
     }
@@ -1288,7 +1309,8 @@ public sealed partial class MainWindow : Window
     /// <summary>把列表循环开关同步给播放器（不重启当前正在播的内容）</summary>
     private void ApplyBackgroundLooping()
     {
-        _background.SetLooping(!_settings.BackgroundVideoLoopList);
+        // 仅默认背景 + 默认配乐期间始终循环短片，背景切换时机由配乐播完一轮决定
+        _background.SetLooping(!_settings.BackgroundVideoLoopList || _defaultBackgroundPairedWithDefaultMusic);
         _bgMusic.SetLooping(!_settings.BackgroundMusicLoopList);
     }
 
@@ -1335,26 +1357,64 @@ public sealed partial class MainWindow : Window
             : "背景列表循环：已切到 " + Path.GetFileName(next));
     }
 
-    /// <summary>背景音乐播完：列表循环开启时切到音乐列表下一首</summary>
-    private void OnBackgroundMusicTrackEnded()
+    /// <summary>
+    /// 背景音乐完整播完一轮：按两个列表循环开关推进。
+    /// 仅「默认背景 + 默认配乐」的轮换跟着配乐走——配乐没播完不切背景；
+    /// 自定义背景 / 自定义音乐仍按各自原来的时机切换。
+    /// </summary>
+    private void OnBackgroundMusicTrackCompleted()
     {
-        if (!_settings.BackgroundMusicLoopList) return;
+        var rotateMusic = _settings.BackgroundMusicLoopList;
+        var rotateBackground = _settings.BackgroundVideoLoopList && _defaultBackgroundPairedWithDefaultMusic;
+        if (!rotateMusic && !rotateBackground) return;
 
-        var list = BuildMusicCycleList();
-        if (list.Count == 0) return;
+        var logs = new List<string>();
+        var backgroundChanged = false;
+        var musicChanged = false;
 
-        var current = _settings.BackgroundMusic ?? "";
-        var index = list.FindIndex(p => string.Equals(p, current, StringComparison.OrdinalIgnoreCase));
-        var next = list[(index + 1) % list.Count];
+        if (rotateBackground)
+        {
+            var list = BuildBackgroundCycleList();
+            if (list.Count > 0)
+            {
+                var current = _settings.BackgroundVideo ?? "";
+                var index = list.FindIndex(p => string.Equals(p, current, StringComparison.OrdinalIgnoreCase));
+                var next = list[(index + 1) % list.Count];
 
-        _bgMusic.Stop();          // 已播完的播放器先释放，下一首重新建播放器从头播
-        _settings.BackgroundMusic = next;
+                _settings.BackgroundVideo = next;
+                backgroundChanged = true;
+                logs.Add(next.Length == 0
+                    ? "背景列表循环：默认背景配乐播完，已切到内置背景。"
+                    : "背景列表循环：默认背景配乐播完，已切到 " + Path.GetFileName(next));
+            }
+        }
+
+        if (rotateMusic)
+        {
+            // 按切换后的背景判断内置配乐还算不算数（自定义视频下内置配乐不播）
+            var list = BuildMusicCycleList(UsingCustomBackground);
+            if (list.Count > 0)
+            {
+                var current = _settings.BackgroundMusic ?? "";
+                var index = list.FindIndex(p => string.Equals(p, current, StringComparison.OrdinalIgnoreCase));
+                var next = list[(index + 1) % list.Count];
+
+                _bgMusic.Stop();          // 已播完的播放器先释放，下一首重新建播放器从头播
+                _settings.BackgroundMusic = next;
+                musicChanged = true;
+                logs.Add(next.Length == 0
+                    ? "音乐列表循环：已切到默认音乐。"
+                    : "音乐列表循环：已切到 " + Path.GetFileName(next));
+            }
+        }
+
+        if (!backgroundChanged && !musicChanged) return;
+
         _settings.Save();
-        RefreshBackgroundMusicList();
+        if (backgroundChanged) RefreshBackgroundVideoList();
+        if (musicChanged) RefreshBackgroundMusicList();
         SetupBackground();
-        Log(next.Length == 0
-            ? "音乐列表循环：已切到默认音乐。"
-            : "音乐列表循环：已切到 " + Path.GetFileName(next));
+        foreach (var line in logs) Log(line);
     }
 
     // ===== 顶部状态栏 =====
@@ -1436,17 +1496,72 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ===== Logo：悬停持续旋转 / 左键单击清理内存 =====
+    // ===== Logo：悬停平滑加速旋转 / 移开平滑减速停转（保留角度） / 左键单击清理内存 / 右键回正 =====
     private void Logo_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (!_logoTimer.IsEnabled) _logoTimer.Start();
+        if (_logoHoldUpright) return;   // 右键回正后先保持竖直，鼠标移开再重新悬停旋转
+
+        _logoHovered = true;
+        if (!_logoTimer.IsEnabled)
+        {
+            _logoLastTick = Environment.TickCount64;
+            _logoTimer.Start();
+        }
     }
 
     private void Logo_PointerExited(object sender, PointerRoutedEventArgs e)
     {
+        // 不立刻重置角度、也不立刻停表：让 TickLogoRotation 按减速曲线把速度降到 0
+        _logoHovered = false;
+        if (_logoHoldUpright)
+        {
+            _logoHoldUpright = false;
+            _logoTimer.Stop();
+            _logoVelocity = 0;
+            _logoLastTick = 0;
+        }
+    }
+
+    /// <summary>右键点击 Logo：方向回正到 0°，停转并在鼠标移开前保持竖直</summary>
+    private void Logo_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        _logoHoldUpright = true;
+        _logoHovered = false;
+        _logoVelocity = 0;
+        _logoAngle = 0;
+        _logoLastTick = 0;
         _logoTimer.Stop();
+
         var visual = ElementCompositionPreview.GetElementVisual(LogoHost);
-        visual.RotationAngleInDegrees = 0;   // 移开指针立即恢复原样
+        visual.CenterPoint = new Vector3(31f, 31f, 0f);
+        visual.RotationAngleInDegrees = 0f;
+    }
+
+    private void TickLogoRotation()
+    {
+        var now = Environment.TickCount64;
+        var frames = _logoLastTick == 0
+            ? 1.0
+            : Math.Clamp((now - _logoLastTick) / 16.0, 0.25, 3.0);
+        _logoLastTick = now;
+
+        if (_logoHovered)
+            _logoVelocity = Math.Min(LogoMaxSpeed, _logoVelocity + LogoAccel * frames);
+        else
+            _logoVelocity = Math.Max(0, _logoVelocity - LogoDecel * frames);
+
+        // 鼠标已移开且完全停稳：停表，当前角度留在画面上，不恢复原位
+        if (!_logoHovered && _logoVelocity <= 0)
+        {
+            _logoTimer.Stop();
+            return;
+        }
+
+        _logoAngle = (_logoAngle + _logoVelocity * frames) % 360.0;
+        var visual = ElementCompositionPreview.GetElementVisual(LogoHost);
+        visual.CenterPoint = new Vector3(31f, 31f, 0f);
+        visual.RotationAngleInDegrees = (float)_logoAngle;
     }
 
     private async void Logo_Tapped(object sender, TappedRoutedEventArgs e)
@@ -4396,7 +4511,7 @@ public sealed partial class MainWindow : Window
             Width = 34,
             Height = 34,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(17),   // 圆形按钮：圆角取边长一半
             Background = new SolidColorBrush(Colors.Transparent),
             BorderThickness = new Thickness(0),
             Content = new FontIcon
@@ -4608,7 +4723,7 @@ public sealed partial class MainWindow : Window
         if (known != null) return known;
 
         // 没在检测列表里（例如手动指定的 javaw.exe）：只要文件在就直接用
-        return new JavaInfo { Path = path, Version = "手动指定", MajorVersion = 0, Arch = "64", Vendor = "" };
+        return new JavaInfo { Path = path, Version = "手动指定", MajorVersion = 0, Arch = "64", Vendor = "", ShowPath = true };
     }
 
     /// <summary>快速游玩（--quickPlay*）是 1.20 才有的参数；快照与更老的版本一律不传</summary>
@@ -4915,16 +5030,48 @@ public sealed partial class MainWindow : Window
     private void RefreshJava()
     {
         _javaList = JavaDetector.DetectAll();
+        var savedPath = _settings.JavaPath ?? "";
+
+        // 手动选择的 Java 可能不被检测列表收录：把它补回下拉；检测到了也按手动标记显示文件路径
+        if (!string.IsNullOrEmpty(savedPath) && File.Exists(savedPath))
+        {
+            var match = _javaList.FirstOrDefault(j => string.Equals(j.Path, savedPath, StringComparison.OrdinalIgnoreCase));
+            if (match == null)
+            {
+                // 存过但检测不到的路径按手动指定处理，这样用户可以把它从下拉里删掉
+                _settings.JavaPathManual = true;
+                match = new JavaInfo
+                {
+                    Path = savedPath,
+                    Version = "手动指定",
+                    MajorVersion = 0,
+                    ShowPath = true,
+                    IsManual = true
+                };
+                _javaList.Insert(0, match);
+            }
+            else if (_settings.JavaPathManual)
+            {
+                match.ShowPath = true;
+                match.IsManual = true;
+            }
+        }
+
         if (_javaList.Count == 0)
         {
+            _java = null;
+            _settings.JavaPath = "";
+            _settings.JavaPathManual = false;
             Log("未检测到 Java 运行时，请先安装 Java 后再启动游戏。");
             FillJavaCombo();
             return;
         }
 
-        _java = !string.IsNullOrEmpty(_settings.JavaPath)
-            ? _javaList.FirstOrDefault(j => j.Path == _settings.JavaPath) ?? JavaDetector.GetDefault(_javaList)
-            : JavaDetector.GetDefault(_javaList);
+        var savedMatch = !string.IsNullOrEmpty(savedPath)
+            ? _javaList.FirstOrDefault(j => string.Equals(j.Path, savedPath, StringComparison.OrdinalIgnoreCase))
+            : null;
+        _java = savedMatch ?? JavaDetector.GetDefault(_javaList);
+        if (!ReferenceEquals(_java, savedMatch)) _settings.JavaPathManual = false;
         _settings.JavaPath = _java?.Path ?? "";
         FillJavaCombo();
     }
@@ -4932,13 +5079,39 @@ public sealed partial class MainWindow : Window
     /// <summary>把检测到的 Java 列表填到设置页下拉框，并选中当前使用的运行时</summary>
     private void FillJavaCombo()
     {
-        JavaCombo.Items.Clear();
-        foreach (var j in _javaList)
-            JavaCombo.Items.Add(new ComboBoxItem { Content = j.Display, Tag = j.Path });
+        _fillingJavaCombo = true;
+        try
+        {
+            var selected = _java != null && _javaList.Contains(_java) ? _java : _javaList.FirstOrDefault();
+            JavaCombo.ItemsSource = null;
+            JavaCombo.ItemsSource = _javaList;
+            JavaCombo.SelectedItem = selected;
+        }
+        finally
+        {
+            _fillingJavaCombo = false;
+        }
+    }
 
-        var index = _javaList.FindIndex(j => j.Path == _java?.Path);
-        if (index >= 0) JavaCombo.SelectedIndex = index;
-        else if (JavaCombo.Items.Count > 0) JavaCombo.SelectedIndex = 0;
+    /// <summary>
+    /// 删除按钮只在“展开的下拉列表里的手动运行时”上显示：
+    /// 收起的选中框也会套用同一份 DataTemplate，所以靠是否在 ComboBoxItem 里来区分。
+    /// </summary>
+    private void JavaDeleteButton_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button) return;
+        var isManual = button.DataContext is JavaInfo { IsManual: true };
+        button.Visibility = isManual && IsInJavaDropDownItem(button)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private static bool IsInJavaDropDownItem(DependencyObject element)
+    {
+        for (var parent = VisualTreeHelper.GetParent(element); parent != null; parent = VisualTreeHelper.GetParent(parent))
+            if (parent is ComboBoxItem)
+                return true;
+        return false;
     }
 
     // ===================== 下载页：游戏版本 =====================
@@ -6776,6 +6949,17 @@ public sealed partial class MainWindow : Window
         try { window?.Skip(); } catch { /* 已经关掉就算了 */ }
     }
 
+    /// <summary>
+    /// 启动过程中出现报错时调用：作废本次启动演出，立刻停掉启动音效并关闭全屏过场动画，
+    /// 不让动画盖住报错提示，也不让还没开始播的过场在报错之后又弹出来。
+    /// </summary>
+    private void AbortLaunchIntro()
+    {
+        _launchIntroToken++;
+        StopLaunchSound();
+        HideLaunchSplash();
+    }
+
     // ===== 启动音效：整段播完，剩 2ms 时接上过场动画 =====
 
     /// <summary>音效结束前多久开过场（毫秒）</summary>
@@ -6790,10 +6974,12 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// 启动演出：先完整播 Link Start 音效，音效只剩 2ms 时开全屏过场。
     /// 返回的 Task 在过场播完时完成；音效缺失 / 音效开关关掉时直接开过场。
+    /// 传入的 token 与 <see cref="_launchIntroToken"/> 不一致（期间报错 / 取消过）就不再开过场。
     /// </summary>
-    private async Task BeginLaunchIntroAsync()
+    private async Task BeginLaunchIntroAsync(int token)
     {
         await PlayLaunchSoundAsync();
+        if (token != _launchIntroToken) return;
         await PlayLaunchSplashAsync();
     }
 
@@ -6805,6 +6991,7 @@ public sealed partial class MainWindow : Window
         StopLaunchSound();     // 上一次没播完（连点两次）先收掉
 
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _launchSoundDone = done;
         var player = new MediaPlayer
         {
             RealTimePlayback = true,        // 低延迟：按下即响，不然位置也会滞后几十毫秒
@@ -6856,10 +7043,14 @@ public sealed partial class MainWindow : Window
         return done.Task;
     }
 
-    /// <summary>停掉音效并释放播放器（MediaEnded 之后 / 关窗时）</summary>
+    /// <summary>停掉音效并释放播放器（MediaEnded 之后 / 关窗时）；同时放行正在等音效的启动演出</summary>
     private void StopLaunchSound()
     {
         StopLaunchSoundTimer();
+
+        var done = _launchSoundDone;
+        _launchSoundDone = null;
+        done?.TrySetResult();
 
         var player = _launchSound;
         _launchSound = null;
@@ -6932,7 +7123,8 @@ public sealed partial class MainWindow : Window
         PulseGlow();
 
         // 先整段播启动音效，剩 2ms 时接上全屏过场，游戏在后台准备
-        var splash = BeginLaunchIntroAsync();
+        var introToken = ++_launchIntroToken;
+        var splash = BeginLaunchIntroAsync(introToken);
 
         var javaPidsBefore = GetJavaPids();
         _cts = new CancellationTokenSource();
@@ -6991,6 +7183,9 @@ public sealed partial class MainWindow : Window
                 {
                     // 自己点的 Log Out 强杀进程，退出码当然不是 0，但这不是闪退
                     if (_userStoppedGame) return;
+
+                    // 出现启动报错：先直接收掉启动音效和启动动画，再弹报错提示
+                    AbortLaunchIntro();
                     _ = ShowCrashTipAsync(title, body);
                 });
 
@@ -7056,7 +7251,20 @@ public sealed partial class MainWindow : Window
 
             // 动画播完且游戏窗口出现后收过场
             await splash;
-            await WaitForGameWindowAsync();
+            var gameExited = await WaitForGameWindowAsync();
+
+            // 游戏进程在窗口出现前就退出了（多半是启动报错 / 闪退）：直接收掉动画，不走正常交棒
+            if (gameExited)
+            {
+                AbortLaunchIntro();
+                _launchTaskToken++;
+                _gamePids.Clear();
+                StopGameWindowWatcher();
+                SetLaunchState(false);
+                ProgressLabel.Text = "启动失败";
+                Log("游戏进程在窗口出现前退出，已直接关闭启动动画。");
+                return;
+            }
 
             HideLaunchSplash();
             ApplyLauncherAction(inst);
@@ -7068,8 +7276,7 @@ public sealed partial class MainWindow : Window
             _launchTaskToken++;
             ProgressLabel.Text = "已取消";
             Log("操作已取消。");
-            StopLaunchSound();          // 取消时把还在响的启动音效一起收掉
-            HideLaunchSplash();
+            AbortLaunchIntro();         // 取消时把启动音效和还没收的过场一起收掉
             SetLaunchState(false);
         }
         catch (Exception ex)
@@ -7077,8 +7284,7 @@ public sealed partial class MainWindow : Window
             _launchTaskToken++;
             ProgressLabel.Text = "启动失败";
             Log($"错误：{ex.Message}");
-            StopLaunchSound();
-            HideLaunchSplash();
+            AbortLaunchIntro();
             SetLaunchState(false);
             await ShowMessageAsync("启动失败：\n" + ex.Message);
         }
@@ -7312,25 +7518,47 @@ public sealed partial class MainWindow : Window
         _gameWindowWatcher = null;
     }
 
-    /// <summary>等待游戏进程的第一个窗口出现（最多 60 秒）</summary>
-    private async Task WaitForGameWindowAsync()
+    /// <summary>等待游戏进程的第一个窗口出现（最多 60 秒）；返回 true 表示游戏进程在窗口出现前就退出了</summary>
+    private async Task<bool> WaitForGameWindowAsync()
     {
         var watcher = _gameWindowWatcher;
-        if (watcher == null) return;
+        if (watcher == null) return false;
 
         var window = watcher.FirstWindow;
 
-        // 游戏进程提前退出时停止等待
+        // 真正看进程是否还活着：只判 _gamePids.Count 的话，进程闪退后要等 WatchGameAsync 清理，
+        // 期间会白等到 60 秒超时，过场也一直挂在屏幕上
         var gameExited = Task.Run(async () =>
         {
-            while (_gamePids.Count > 0) await Task.Delay(500);
+            while (true)
+            {
+                if (_gamePids.Count == 0) return;
+
+                var anyAlive = false;
+                foreach (var pid in _gamePids.ToList())
+                {
+                    try
+                    {
+                        using var p = Process.GetProcessById(pid);
+                        if (!p.HasExited) anyAlive = true;
+                    }
+                    catch
+                    {
+                        // 进程已不存在
+                    }
+                }
+
+                if (!anyAlive) return;
+                await Task.Delay(500);
+            }
         });
 
         var finished = await Task.WhenAny(window, gameExited, Task.Delay(TimeSpan.FromSeconds(60)));
 
-        if (finished == window) Log("游戏窗口已出现，收过场。");
-        else if (finished == gameExited) Log("游戏进程已退出，收过场。");
-        else Log("等游戏窗口超过 60 秒，先收过场。");
+        if (finished == window) { Log("游戏窗口已出现，收过场。"); return false; }
+        if (finished == gameExited) { Log("游戏进程已退出，收过场。"); return true; }
+        Log("等游戏窗口超过 60 秒，先收过场。");
+        return false;
     }
 
     /// <summary>游戏自己退出后，把按钮恢复成 Link Start</summary>
@@ -8902,15 +9130,41 @@ public sealed partial class MainWindow : Window
 
     private void JavaCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_settingsLoaded || JavaCombo.SelectedItem is not ComboBoxItem { Tag: string path }) return;
-
-        var java = _javaList.FirstOrDefault(j => j.Path == path);
-        if (java == null) return;
+        if (_fillingJavaCombo || !_settingsLoaded || JavaCombo.SelectedItem is not JavaInfo java) return;
 
         _java = java;
         _settings.JavaPath = java.Path;
+        _settings.JavaPathManual = java.IsManual;
+        if (java.IsManual) java.ShowPath = true;
         _settings.Save();
         Log("已选择 Java：" + java.Display);
+    }
+
+    private void DeleteJavaItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: JavaInfo { IsManual: true } java }) return;
+
+        var wasCurrent = _java != null && string.Equals(_java.Path, java.Path, StringComparison.OrdinalIgnoreCase);
+        var deleted = java.Display;
+
+        _javaList.Remove(java);
+        if (wasCurrent)
+        {
+            _java = null;
+            _settings.JavaPath = "";
+            _settings.JavaPathManual = false;
+            _java = JavaDetector.GetDefault(_javaList);
+            if (_java != null)
+            {
+                _settings.JavaPath = _java.Path;
+                _settings.JavaPathManual = _java.IsManual;
+            }
+            _settings.Save();
+        }
+
+        JavaCombo.IsDropDownOpen = false;
+        FillJavaCombo();
+        Log((wasCurrent ? "已删除当前手动指定的 Java 运行时选项：" : "已删除手动指定的 Java 运行时选项：") + deleted);
     }
 
     private void RescanJava_Click(object sender, RoutedEventArgs e)
@@ -8921,10 +9175,31 @@ public sealed partial class MainWindow : Window
 
     private async void PickJava_Click(object sender, RoutedEventArgs e)
     {
-        var path = await PickerHelper.PickFileAsync(Hwnd, ("Java 可执行文件", "exe"));
+        var path = await PickJavaExecutableAsync();
         if (string.IsNullOrWhiteSpace(path)) return;
 
-        // 统一换成同目录的 javaw.exe
+        ApplyManualJava(path);
+        Log("已手动指定 Java：" + _settings.JavaPath);
+    }
+
+    /// <summary>用 Win32 文件选择框选 Java（WinRT FileOpenPicker 在非打包 / 提权环境会没反应）</summary>
+    private async Task<string?> PickJavaExecutableAsync()
+    {
+        var path = PickerHelper.PickFileWin32(Hwnd, "选择 Java 可执行文件（javaw.exe / java.exe）",
+            "Java 可执行文件 (javaw.exe;java.exe)\0javaw.exe;java.exe\0可执行文件 (*.exe)\0*.exe\0所有文件 (*.*)\0*.*\0");
+
+        if (string.IsNullOrWhiteSpace(path) && PickerHelper.LastError is { Length: > 0 } error)
+        {
+            Log("手动选择 Java 失败：" + error);
+            await ShowMessageAsync("打开文件选择框失败：" + error);
+        }
+
+        return path;
+    }
+
+    /// <summary>保存手动指定的 Java：优先用同目录的 javaw.exe 并加入下拉框选中</summary>
+    private void ApplyManualJava(string path)
+    {
         var target = path;
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
@@ -8933,13 +9208,16 @@ public sealed partial class MainWindow : Window
             if (File.Exists(javaw)) target = javaw;
         }
 
-        var info = new JavaInfo { Path = target, Version = "手动指定", MajorVersion = 0 };
+        // 手动选择：直接生成带完整路径的手动条目并放到第一位，下拉里能看清选了哪个文件
+        _javaList.RemoveAll(j => string.Equals(j.Path, target, StringComparison.OrdinalIgnoreCase));
+        var info = new JavaInfo { Path = target, Version = "手动指定", MajorVersion = 0, ShowPath = true, IsManual = true };
         _javaList.Insert(0, info);
+
         _java = info;
         _settings.JavaPath = target;
+        _settings.JavaPathManual = true;
         _settings.Save();
         FillJavaCombo();
-        Log("已手动指定 Java：" + target);
     }
 
     private void SourceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -10261,6 +10539,7 @@ public sealed partial class MainWindow : Window
                     raw.ToLowerInvariant() is "clear" or "reset")
                 {
                     _settings.JavaPath = "";
+                    _settings.JavaPathManual = false;
                     _settings.Save();
                     RefreshJava();
                     return Ok("JavaPath 已交给自动检测（当前：" + (_java?.Display ?? "未检测到") + "）");
@@ -10277,10 +10556,27 @@ public sealed partial class MainWindow : Window
                 }
 
                 _settings.JavaPath = raw;
+                _settings.JavaPathManual = true;
                 _settings.Save();
-                if (_javaList.All(j => j.Path != raw))
-                    _javaList.Insert(0, new JavaInfo { Path = raw, Version = "手动指定", MajorVersion = 0 });
-                _java = _javaList.First(j => j.Path == raw);
+                var existing = _javaList.FirstOrDefault(j => string.Equals(j.Path, raw, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    existing = new JavaInfo
+                    {
+                        Path = raw,
+                        Version = "手动指定",
+                        MajorVersion = 0,
+                        ShowPath = true,
+                        IsManual = true
+                    };
+                    _javaList.Insert(0, existing);
+                }
+                else
+                {
+                    existing.ShowPath = true;
+                    existing.IsManual = true;
+                }
+                _java = existing;
                 FillJavaCombo();
                 return Ok("JavaPath = " + raw + "（已保存）");
             },
@@ -10490,25 +10786,12 @@ public sealed partial class MainWindow : Window
         shell.Add("pickjava", "pickjava", "弹出文件选择框手动指定 javaw.exe", "维护",
             async _ =>
             {
-                var path = await PickerHelper.PickFileAsync(Hwnd, ("Java 可执行文件", "exe"));
+                var path = await PickJavaExecutableAsync();
                 if (string.IsNullOrWhiteSpace(path)) return "已取消";
 
-                var target = path;
-                var dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir))
-                {
-                    var javaw = Path.Combine(dir, "javaw.exe");
-                    if (File.Exists(javaw)) target = javaw;
-                }
-
-                _settings.JavaPath = target;
-                _settings.Save();
-                if (_javaList.All(j => j.Path != target))
-                    _javaList.Insert(0, new JavaInfo { Path = target, Version = "手动指定", MajorVersion = 0 });
-                _java = _javaList.First(j => j.Path == target);
-                FillJavaCombo();
-                Log("已手动指定 Java：" + target);
-                return "JavaPath = " + target + "（已保存）";
+                ApplyManualJava(path);
+                Log("已手动指定 Java：" + _settings.JavaPath);
+                return "JavaPath = " + _settings.JavaPath + "（已保存）";
             },
             "javapick");
 

@@ -64,6 +64,9 @@ public static class SmoothScroll
 
     private static void AttachAllCore(DependencyObject root, ref int added)
     {
+        // SAO 提示框里的正文滚动保留原生 ScrollViewer：平滑滚动接管后滚轮会先回拉再缓动，长文本看起来会抽搐
+        if (root is SaoAlert) return;
+
         if (root is ScrollViewer sv && Attach(sv)) added++;
 
         var count = VisualTreeHelper.GetChildrenCount(root);

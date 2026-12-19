@@ -10,6 +10,9 @@ public class AppSettings
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft");
 
     public string? JavaPath { get; set; }
+
+    /// <summary>Java 是否是用户用「手动选择」指定的（下拉里要显示完整文件路径）</summary>
+    public bool JavaPathManual { get; set; }
     public string MaxMemoryMB { get; set; } = "4096";
 
     /// <summary>内存分配方式：true = 自动，false = 用 MaxMemoryMB 手动指定</summary>

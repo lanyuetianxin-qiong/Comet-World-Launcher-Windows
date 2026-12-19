@@ -304,6 +304,14 @@
                 <Setter Property="Padding" Value="20,9"/>
             </Style>
 
+            <!-- 圆形图标按钮（以后新增纯图标按钮默认都用这个：正方形尺寸 + 圆角取边长一半） -->
+            <Style x:Key="RoundIconButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="Width" Value="34"/>
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="CornerRadius" Value="17"/>
+            </Style>
+
             <!-- 主页 Link Start 按钮（琥珀橙 #F3AF12，白字） -->
             <Style x:Key="LinkStartButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="#F3AF12"/>

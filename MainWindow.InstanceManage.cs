@@ -874,13 +874,16 @@ public sealed partial class MainWindow
         var button = new Button
         {
             Content = text,
-            Padding = new Thickness(12, 4, 12, 4),
+            Height = 28,
+            Padding = new Thickness(12, 0, 12, 0),
             FontSize = 12,
-            CornerRadius = new CornerRadius(8)
+            VerticalAlignment = VerticalAlignment.Center
         };
 
         if (Application.Current.Resources.TryGetValue("GhostButton", out var style) && style is Style s)
             button.Style = s;
+
+        button.CornerRadius = new CornerRadius(14);   // 胶囊：圆角取高度一半，别用样式默认值（会显椭圆）
 
         button.Click += (_, _) => onClick();
         return button;

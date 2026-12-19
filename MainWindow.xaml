@@ -62,6 +62,7 @@
                 <Grid x:Name="LogoHost" Grid.Column="0" Width="62" Height="62"
                       Background="Transparent" VerticalAlignment="Center"
                       PointerEntered="Logo_PointerEntered" PointerExited="Logo_PointerExited"
+                      RightTapped="Logo_RightTapped"
                       Tapped="Logo_Tapped">
                     <!-- 用 256×256 的小图，别拿 2080×2012 的 logo.png（解码要 16MB 内存，显示才 56px） -->
                     <Image x:Name="LogoImage" Width="56" Height="56" Stretch="Uniform"/>
@@ -285,14 +286,12 @@
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6"
                                                         VerticalAlignment="Center">
-                                                <Button Style="{StaticResource GhostButton}" Width="34" Height="34"
-                                                        Padding="0" CornerRadius="10"
+                                                <Button Style="{StaticResource RoundIconButton}"
                                                         ToolTipService.ToolTip="编辑图标"
                                                         Click="InstEditIcon_Click">
                                                     <FontIcon Glyph="&#xE70F;" FontSize="14"/>
                                                 </Button>
-                                                <Button Style="{StaticResource GhostButton}" Width="34" Height="34"
-                                                        Padding="0" CornerRadius="10"
+                                                <Button Style="{StaticResource RoundIconButton}"
                                                         ToolTipService.ToolTip="恢复默认图标"
                                                         Click="InstResetIcon_Click">
                                                     <FontIcon Glyph="&#xE72C;" FontSize="14"/>
@@ -677,6 +676,8 @@
 
                                         <!-- 搜索框：点「搜索」才显示 -->
                                         <TextBox x:Name="InstModSearchBox" Grid.Row="1" Margin="12,0,12,8"
+                                                 Height="34" CornerRadius="17" Padding="16,6"
+                                                 VerticalAlignment="Center" VerticalContentAlignment="Center"
                                                  Visibility="Collapsed"
                                                  PlaceholderText="搜索模组名称或文件名"
                                                  TextChanged="InstModSearchBox_TextChanged"/>
@@ -791,6 +792,8 @@
 
                                         <!-- 搜索框：点「搜索」才显示 -->
                                         <TextBox x:Name="InstPackSearchBox" Grid.Row="1" Margin="12,0,12,8"
+                                                 Height="34" CornerRadius="17" Padding="16,6"
+                                                 VerticalAlignment="Center" VerticalContentAlignment="Center"
                                                  Visibility="Collapsed"
                                                  PlaceholderText="搜索资源包名称"
                                                  TextChanged="InstPackSearchBox_TextChanged"/>
@@ -871,6 +874,8 @@
 
                                         <!-- 搜索框：点「搜索」才显示 -->
                                         <TextBox x:Name="InstWorldSearchBox" Grid.Row="1" Margin="12,0,12,8"
+                                                 Height="34" CornerRadius="17" Padding="16,6"
+                                                 VerticalAlignment="Center" VerticalContentAlignment="Center"
                                                  Visibility="Collapsed"
                                                  PlaceholderText="搜索存档名称"
                                                  TextChanged="InstWorldSearchBox_TextChanged"/>
@@ -975,6 +980,8 @@
 
                                         <!-- 搜索框：点「搜索」才显示 -->
                                         <TextBox x:Name="InstSchematicSearchBox" Grid.Row="1" Margin="12,0,12,8"
+                                                 Height="34" CornerRadius="17" Padding="16,6"
+                                                 VerticalAlignment="Center" VerticalContentAlignment="Center"
                                                  Visibility="Collapsed"
                                                  PlaceholderText="搜索原理图名称"
                                                  TextChanged="InstSchematicSearchBox_TextChanged"/>
@@ -1106,12 +1113,17 @@
                                         <ComboBoxItem Content="CurseForge" Tag="CurseForge"/>
                                     </ComboBox>
                                     <TextBox x:Name="DlSearchBox" Width="270"
+                                             Height="34" CornerRadius="17" Padding="16,6"
+                                             VerticalAlignment="Center" VerticalContentAlignment="Center"
                                              PlaceholderText="搜索版本号 / 模组 / 光影 / 整合包"
                                              KeyDown="DlSearch_KeyDown"/>
                                     <Button Content="搜索" Style="{StaticResource PrimaryButton}"
-                                            Padding="18,8,18,8" Click="DlSearch_Click"/>
+                                            Height="34" CornerRadius="17" VerticalAlignment="Center"
+                                            Padding="18,0" Click="DlSearch_Click"/>
                                     <Button x:Name="DlShuffleButton" Content="换一批"
-                                            Style="{StaticResource GhostButton}" Padding="16,8,16,8"
+                                            Style="{StaticResource GhostButton}"
+                                            Height="34" CornerRadius="17" VerticalAlignment="Center"
+                                            Padding="16,0"
                                             ToolTipService.ToolTip="重新抽一批推荐（不输关键词时用）"
                                             Click="DlShuffle_Click"/>
                                 </StackPanel>
@@ -1156,7 +1168,8 @@
                                             </ComboBox>
                                             <Button Grid.Column="1" Content="刷新列表" Margin="8,0,0,0"
                                                     Style="{StaticResource GhostButton}"
-                                                    Padding="12,6,12,6" FontSize="12.5"
+                                                    Height="30" CornerRadius="15" VerticalAlignment="Center"
+                                                    Padding="14,0" FontSize="12.5"
                                                     Click="LoadManifest_Click"/>
                                         </Grid>
 
@@ -1781,7 +1794,33 @@
                                                        Foreground="{ThemeResource TextSecondaryBrush}"/>
                                             <ComboBox x:Name="JavaCombo" Grid.Column="1"
                                                       HorizontalAlignment="Stretch"
-                                                      SelectionChanged="JavaCombo_SelectionChanged"/>
+                                                      SelectionChanged="JavaCombo_SelectionChanged">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid ColumnSpacing="8" HorizontalAlignment="Stretch">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding Display}"
+                                                                       VerticalAlignment="Center"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       ToolTipService.ToolTip="{Binding Display}"/>
+                                                            <Button Grid.Column="1"
+                                                                    Style="{StaticResource GhostButton}"
+                                                                    Width="28" Height="28"
+                                                                    Padding="0" CornerRadius="14"
+                                                                    VerticalAlignment="Center"
+                                                                    Visibility="Collapsed"
+                                                                    Loaded="JavaDeleteButton_Loaded"
+                                                                    Click="DeleteJavaItem_Click"
+                                                                    ToolTipService.ToolTip="删除运行时">
+                                                                <FontIcon Glyph="&#xE74D;" FontSize="12"/>
+                                                            </Button>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
                                             <Button Grid.Column="2" Content="重新检测"
                                                     Style="{StaticResource GhostButton}"
                                                     Margin="8,0,0,0" Click="RescanJava_Click"/>
@@ -2088,7 +2127,7 @@
                                                        Foreground="{ThemeResource TextSecondaryBrush}"/>
                                         </Grid>
 
-                                        <CheckBox x:Name="BgMuteBox" Content="静音背景视频"
+                                        <CheckBox x:Name="BgMuteBox" Content="背景静音"
                                                   Checked="BgMute_Changed" Unchecked="BgMute_Changed"/>
 
                                         <Grid>
@@ -2121,10 +2160,12 @@
                                                  SelectionChanged="BgVideo_SelectionChanged"/>
 
                                         <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Button Content="添加背景" Padding="16,6"
+                                            <Button Content="添加背景" Height="32" CornerRadius="16"
+                                                    VerticalAlignment="Center" Padding="16,0"
                                                     Style="{StaticResource PrimaryButton}"
                                                     Click="BgVideoAdd_Click"/>
-                                            <Button Content="刷新列表" Padding="14,6"
+                                            <Button Content="刷新列表" Height="32" CornerRadius="16"
+                                                    VerticalAlignment="Center" Padding="14,0"
                                                     Style="{StaticResource GhostButton}"
                                                     Click="BgVideoRefresh_Click"/>
                                             <Button x:Name="BgVideoLoopBtn" Width="34" Height="34" Padding="0"
@@ -2132,7 +2173,7 @@
                                                     Style="{StaticResource GhostButton}"
                                                     ToolTipService.ToolTip="背景列表循环：关"
                                                     Click="BgVideoLoop_Click">
-                                                <FontIcon Glyph="&#xE8EE;" FontSize="14"/>
+                                                <FontIcon Glyph="&#xE72C;" FontSize="14"/>
                                             </Button>
                                         </StackPanel>
 
@@ -2145,10 +2186,12 @@
                                                  SelectionChanged="BgMusic_SelectionChanged"/>
 
                                         <StackPanel Orientation="Horizontal" Spacing="10">
-                                            <Button Content="添加音乐" Padding="16,6"
+                                            <Button Content="添加音乐" Height="32" CornerRadius="16"
+                                                    VerticalAlignment="Center" Padding="16,0"
                                                     Style="{StaticResource PrimaryButton}"
                                                     Click="BgMusicAdd_Click"/>
-                                            <Button Content="刷新列表" Padding="14,6"
+                                            <Button Content="刷新列表" Height="32" CornerRadius="16"
+                                                    VerticalAlignment="Center" Padding="14,0"
                                                     Style="{StaticResource GhostButton}"
                                                     Click="BgMusicRefresh_Click"/>
                                             <Button x:Name="BgMusicLoopBtn" Width="34" Height="34" Padding="0"
@@ -2156,7 +2199,7 @@
                                                     Style="{StaticResource GhostButton}"
                                                     ToolTipService.ToolTip="音乐列表循环：关"
                                                     Click="BgMusicLoop_Click">
-                                                <FontIcon Glyph="&#xE8EE;" FontSize="14"/>
+                                                <FontIcon Glyph="&#xE72C;" FontSize="14"/>
                                             </Button>
                                         </StackPanel>
                                     </StackPanel>
@@ -2254,7 +2297,8 @@
                                     <StackPanel Orientation="Horizontal" Spacing="10"
                                                 HorizontalAlignment="Right" VerticalAlignment="Center">
                                         <Button Content="添加插件" Style="{StaticResource PrimaryButton}"
-                                                Padding="20,7" Click="PluginAdd_Click"/>
+                                                Height="34" CornerRadius="17" VerticalAlignment="Center"
+                                                Padding="20,0" Click="PluginAdd_Click"/>
                                         <Button Content="刷新" Style="{StaticResource GhostButton}"
                                                 Click="PluginRefresh_Click"/>
                                     </StackPanel>
@@ -2527,6 +2571,10 @@
                                         <TextBlock Text="鸣谢" FontSize="14" FontWeight="SemiBold"
                                                    Margin="18,16,18,0"
                                                    Foreground="{ThemeResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="感谢以下项目对本启动器的使用体验做出的巨大贡献"
+                                                   FontSize="11" Margin="18,4,18,0"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextSecondaryBrush}"/>
                                         <Border Height="1" Margin="18,10,18,0"
                                                 Background="{ThemeResource SeparatorBrush}"/>
 
@@ -2774,7 +2822,7 @@
                                 Style="{StaticResource GhostButton}"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                 Padding="16,10" Click="CometAccount_Click"/>
-                        <Button Content="离线模式"
+                        <Button Content="离线账号"
                                 Style="{StaticResource GhostButton}"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                 Padding="16,10" Click="AddOfflineAccount_Click"/>
@@ -2806,7 +2854,7 @@
                                   HorizontalContentAlignment="Stretch" Padding="0,0,12,0">
                         <StackPanel Spacing="10" Margin="0,12,0,20">
                             <TextBlock x:Name="AccountEmptyHint" Margin="0,8,0,0"
-                                       Text="还没有账户。点左边：微软账户登录正版，LittleSkin / 红石皮肤站用皮肤站账号，或者离线模式输入一个名字。"
+                                       Text="还没有账户。点左边：微软账户登录正版，LittleSkin / 红石皮肤站用皮肤站账号，或者离线账号输入一个名字。"
                                        FontSize="13" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextSecondaryBrush}"/>
 

@@ -51,7 +51,7 @@ Comet World Launcher 是一个把版本管理、模组下载、账号登录、�
 
 ## 使用说明
 
-下载 `CometWorld.exe` 或 MSI 安装包后直接运行，系统要求 Windows 10 1809+ / Windows 11，x64。
+下载MSI 安装包安装后直接运行，系统要求 Windows 10 1809+ / Windows 11，x64。
 
 
 

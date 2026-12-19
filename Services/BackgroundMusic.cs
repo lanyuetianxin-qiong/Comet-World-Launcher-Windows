@@ -13,8 +13,8 @@ public sealed class BackgroundMusic : IDisposable
     private bool _windowActive = true;
     private bool _loop = true;
 
-    /// <summary>非循环模式下当前音乐播完（供列表循环切下一首）</summary>
-    public event Action? TrackEnded;
+    /// <summary>当前曲目完整播完一遍（循环模式下每轮也会触发，供上层与背景切换对齐）</summary>
+    public event Action? TrackCompleted;
 
     /// <summary>是否正在放背景音乐</summary>
     public bool IsPlaying => _player != null;
@@ -22,13 +22,10 @@ public sealed class BackgroundMusic : IDisposable
     /// <summary>当前循环的音频路径</summary>
     public string CurrentPath => _path ?? "";
 
-    /// <summary>切换循环模式：true 单曲循环，false 播完触发 TrackEnded</summary>
+    /// <summary>切换循环模式：true 单曲循环，false 播完不再自动重播（由上层列表循环切下一首）</summary>
     public void SetLooping(bool loop)
     {
         _loop = loop;
-        if (_player == null) return;
-
-        try { _player.IsLoopingEnabled = loop; } catch { }
     }
 
     public void SetVolume(double volume)
@@ -72,14 +69,33 @@ public sealed class BackgroundMusic : IDisposable
         {
             var player = new MediaPlayer
             {
-                IsLoopingEnabled = _loop,
+                // 循环改为手动处理：系统循环不会通知「播完一轮」，默认背景就没法和配乐同步切换
+                IsLoopingEnabled = false,
                 AutoPlay = false,
                 IsMuted = _muted || !_windowActive || _volume <= 0,
                 Volume = _volume
             };
 
-            // 非循环模式：播完通知上层切到列表下一首
-            player.MediaEnded += (_, _) => { if (!_loop) TrackEnded?.Invoke(); };
+            // 每播完一遍先通知上层（可能借机切换背景 / 音乐）；仍需要单曲循环就从头接着播
+            player.MediaEnded += (_, _) =>
+            {
+                if (!ReferenceEquals(_player, player)) return;
+
+                TrackCompleted?.Invoke();
+
+                if (_loop && ReferenceEquals(_player, player))
+                {
+                    try
+                    {
+                        player.PlaybackSession.Position = TimeSpan.Zero;
+                        player.Play();
+                    }
+                    catch
+                    {
+                        // 重播失败就停在这一首的结尾，不影响启动器
+                    }
+                }
+            };
 
             // 不接系统媒体控制，省掉一个隐藏的 SMTC 窗口
             try { player.CommandManager.IsEnabled = false; } catch { }

@@ -58,6 +58,12 @@
       <Directory Id="INSTALLFOLDER" Name="Comet World">
         <!-- 运行日志目录：卸载时整目录清掉（RemoveFolder 只能删空目录，这里用 RemoveFolderEx） -->
         <Directory Id="LogFolder" Name="log" />
+        <!-- 运行期才生成的目录：自定义背景 / 音乐 / 插件 / 陶瓦联机组件 / 旧版插件目录 -->
+        <Directory Id="VideosFolder" Name="videos" />
+        <Directory Id="MusicFolder" Name="music" />
+        <Directory Id="PluginFolder" Name="JigsawAPI" />
+        <Directory Id="TerracottaFolder" Name="terracotta" />
+        <Directory Id="LegacyPluginsFolder" Name="plugins" />
       </Directory>
     </StandardDirectory>
 
@@ -96,21 +102,81 @@
       </Component>
     </StandardDirectory>
 
-    <!-- 用户插件目录（%APPDATA%\CometWorld\JigsawAPI）：卸载时一并清掉，
-         否则重装后旧插件还在里面，看起来像「卸载没卸干净」 -->
+    <!-- 用户数据目录（%APPDATA%\CometWorld）：配置 / 账户会话 / 插件都在这里，卸载时整目录清掉 -->
     <StandardDirectory Id="AppDataFolder">
       <Directory Id="CometWorldAppDataFolder" Name="CometWorld">
-        <Directory Id="UserPluginFolder" Name="JigsawAPI">
-          <Component Id="UserPluginFolderComponent" Guid="2E8A5C64-9B31-4F7D-8A26-5D0F3B7E1C94">
-            <util:RemoveFolderEx On="both" Property="UserPluginFolder" />
-            <RegistryValue Root="HKLM"
-                           Key="Software\Comet Software Studio\Comet World"
-                           Name="UserPluginFolder"
-                           Type="integer"
-                           Value="1"
-                           KeyPath="yes" />
-          </Component>
-        </Directory>
+        <Component Id="UserDataCleanupComponent" Guid="B7D2E4A1-5C3F-4E8A-9F6B-1A2C3D4E5F60">
+          <util:RemoveFolderEx On="uninstall" Property="CometWorldAppDataFolder" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Comet Software Studio\Comet World"
+                         Name="UserDataCleanup"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- 本地数据目录（%LOCALAPPDATA%\CometWorld：皮肤缓存 / 超分组件 / 崩溃日志 / 时长统计） -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="CometWorldLocalAppDataFolder" Name="CometWorld">
+        <Component Id="UserLocalDataCleanupComponent" Guid="C4E9F1B2-6D7A-4B3C-8E5F-2A3B4C5D6E70">
+          <util:RemoveFolderEx On="uninstall" Property="CometWorldLocalAppDataFolder" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Comet Software Studio\Comet World"
+                         Name="UserLocalDataCleanup"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!-- 临时目录（%TEMP%）：解包资源 / 模组图标缓存 / 原理图预览 / 插件影子副本 -->
+    <StandardDirectory Id="TempFolder">
+      <Directory Id="TempCometWorldFolder" Name="CometWorld">
+        <Component Id="TempDataCleanupComponent" Guid="D5FA02C3-7E8B-4C4D-9F6A-3B4C5D6E7F81">
+          <util:RemoveFolderEx On="uninstall" Property="TempCometWorldFolder" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Comet Software Studio\Comet World"
+                         Name="TempDataCleanup"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+      <Directory Id="TempCometJigsawFolder" Name="CometWorld.Jigsaw">
+        <Component Id="TempJigsawCleanupComponent" Guid="E60B13D4-8F9C-4D5E-A07B-4C5D6E7F8092">
+          <util:RemoveFolderEx On="uninstall" Property="TempCometJigsawFolder" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Comet Software Studio\Comet World"
+                         Name="TempJigsawCleanup"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+      <Directory Id="TempPackIconsFolder" Name="comet-pack-icons">
+        <Component Id="TempPackIconsCleanupComponent" Guid="F71C24E5-9A0D-4E6F-B18C-5D6E7F8091A3">
+          <util:RemoveFolderEx On="uninstall" Property="TempPackIconsFolder" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Comet Software Studio\Comet World"
+                         Name="TempPackIconsCleanup"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+      <Directory Id="TempSchematicPreviewFolder" Name="comet-schematic-preview">
+        <Component Id="TempSchematicPreviewCleanupComponent" Guid="A82D35F6-0B1E-4F70-C29D-6E7F8091A2B4">
+          <util:RemoveFolderEx On="uninstall" Property="TempSchematicPreviewFolder" />
+          <RegistryValue Root="HKLM"
+                         Key="Software\Comet Software Studio\Comet World"
+                         Name="TempSchematicPreviewCleanup"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
       </Directory>
     </StandardDirectory>
 
@@ -126,14 +192,20 @@
       <ComponentRef Id="WinUIExplicitRuntime" />
     </Feature>
 
-    <!-- 卸载时清理用户插件目录 -->
-    <Feature Id="UserPluginCleanup" Title="用户插件清理" Level="1">
-      <ComponentRef Id="UserPluginFolderComponent" />
+    <!-- 卸载时清理用户数据（%APPDATA%\CometWorld 整目录） -->
+    <Feature Id="UserPluginCleanup" Title="用户数据清理" Level="1">
+      <ComponentRef Id="UserDataCleanupComponent" />
     </Feature>
 
-    <!-- 卸载时清运行期数据：用户配置（安装目录下的 comet.config.json）与 log 目录 -->
+    <!-- 卸载时清运行期数据：配置 / 日志 / 自定义背景与音乐 / 插件 / 陶瓦组件 / 本地数据 / 临时文件 -->
     <Feature Id="RuntimeDataCleanup" Title="运行期数据清理" Level="1">
       <ComponentRef Id="RuntimeDataCleanupComponent" />
+      <ComponentRef Id="InstallRuntimeDataCleanupComponent" />
+      <ComponentRef Id="UserLocalDataCleanupComponent" />
+      <ComponentRef Id="TempDataCleanupComponent" />
+      <ComponentRef Id="TempJigsawCleanupComponent" />
+      <ComponentRef Id="TempPackIconsCleanupComponent" />
+      <ComponentRef Id="TempSchematicPreviewCleanupComponent" />
     </Feature>
 
     <!-- 快捷方式由 ShortcutsDlg 的两个勾选决定：不勾就在点「下一步」时把对应 Feature 移除 -->
@@ -170,6 +242,24 @@
       <RegistryValue Root="HKLM"
                      Key="Software\Comet Software Studio\Comet World"
                      Name="RuntimeDataCleanup"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+      <!-- 卸载时把整个厂商注册表键连同子键一起删掉，不留空键 -->
+      <RegistryKey Root="HKLM" Key="Software\Comet Software Studio" ForceDeleteOnUninstall="yes" />
+    </Component>
+
+    <!-- 卸载时清安装目录里运行期才产生的子目录 -->
+    <Component Id="InstallRuntimeDataCleanupComponent" Directory="INSTALLFOLDER"
+               Guid="B93E46A7-1C2F-4A81-D3AE-7F8091A2B3C5">
+      <util:RemoveFolderEx On="uninstall" Property="VideosFolder" />
+      <util:RemoveFolderEx On="uninstall" Property="MusicFolder" />
+      <util:RemoveFolderEx On="uninstall" Property="PluginFolder" />
+      <util:RemoveFolderEx On="uninstall" Property="TerracottaFolder" />
+      <util:RemoveFolderEx On="uninstall" Property="LegacyPluginsFolder" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\Comet Software Studio\Comet World"
+                     Name="InstallRuntimeDataCleanup"
                      Type="integer"
                      Value="1"
                      KeyPath="yes" />
